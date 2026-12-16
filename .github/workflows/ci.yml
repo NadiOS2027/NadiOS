@@ -25,5 +25,7 @@ jobs:
       - name: Build Core Nadi OS Tools
         run: nix build --no-link --no-write-lock-file .#nadi-sysd .#nadi-setup
 
-      - name: Evaluate Workstation System Configuration
-        run: nix eval --no-write-lock-file .#nixosConfigurations.nadi-desktop.config.system.build.toplevel.drvPath
+      - name: Evaluate System Configurations
+        run: |
+          nix eval --no-write-lock-file .#nixosConfigurations.nadi-vm.config.system.build.vm.drvPath
+          nix eval --no-write-lock-file .#nixosConfigurations.nadi-iso.config.system.build.isoImage.drvPath
