@@ -345,6 +345,7 @@ cp /mnt/var/lib/nadi/sources/nadi/profiles/nadi-installed-base.nix /mnt/etc/nadi
 chmod 0644 /mnt/etc/nadi/installed-base.nix
 
 cat > /mnt/etc/nadi/flake.nix <<'EOF'
+# nadi-ota-managed: true
 {
   description = "Nadi OS — Declarative Installed System Configuration";
 
@@ -407,6 +408,7 @@ cat > /mnt/etc/nadi/state.json <<EOF
   "xwaylandEnable": false,
   "greeterMode": "session-lock",
   "defaultUser": null,
+  "otaChannel": "stable",
   "extraPackages": []
 }
 EOF

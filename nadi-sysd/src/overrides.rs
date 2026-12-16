@@ -22,6 +22,7 @@ const MANAGED_MAPPINGS: &[(&str, &str)] = &[
     ("xwaylandEnable", "nadi.xwayland.enable"),
     ("greeterMode", "nadi.greeter.mode"),
     ("defaultUser", "nadi.greeter.defaultUser"),
+    ("otaChannel", "nadi.ota.channel"),
 ];
 
 /// Strip Nix `# ...` line comments and `/* ... */` block comments while preserving string literals.

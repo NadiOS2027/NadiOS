@@ -49,5 +49,6 @@ in
     nadi.xwayland.enable = lib.mkIf (state ? xwaylandEnable) (mkManaged state.xwaylandEnable);
     nadi.greeter.mode = lib.mkIf (state ? greeterMode && state.greeterMode != null) (mkManaged state.greeterMode);
     nadi.greeter.defaultUser = lib.mkIf (state ? defaultUser && state.defaultUser != null && state.defaultUser != "") (mkManaged state.defaultUser);
+    nadi.ota.channel = lib.mkIf (state ? otaChannel && state.otaChannel != null) (mkManaged state.otaChannel);
   };
 }

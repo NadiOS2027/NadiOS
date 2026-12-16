@@ -74,6 +74,22 @@ enum Cmd {
         #[arg(long, action = ArgAction::SetTrue)]
         wait: bool,
     },
+    /// Check GitHub for Nadi OS OTA updates on the active or given channel
+    CheckUpdates {
+        #[arg(long, default_value = "")]
+        channel: String,
+        #[arg(long, action = ArgAction::SetTrue)]
+        json: bool,
+    },
+    /// Upgrade Nadi OS via OTA flake update + nixos-rebuild
+    Upgrade {
+        #[arg(long, default_value = "")]
+        channel: String,
+        #[arg(long, default_value = "boot")]
+        mode: String,
+        #[arg(long, action = ArgAction::SetTrue)]
+        wait: bool,
+    },
 }
 
 #[tokio::main]
@@ -203,6 +219,39 @@ async fn main() -> anyhow::Result<ExitCode> {
         }
         Cmd::Rollback { generation, wait } => {
             let raw: String = proxy.call("Rollback", &(generation,)).await?;
+            println!("{raw}");
+            if wait {
+                return wait_for_job(&proxy).await;
+            }
+        }
+        Cmd::CheckUpdates { channel, json } => {
+            let raw: String = proxy.call("CheckUpdates", &(channel.as_str(),)).await?;
+            let val: Value = serde_json::from_str(&raw)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&val)?);
+            } else {
+                println!(
+                    "channel={} current={} latest={} target_ref={} update_available={} managed={}",
+                    val["channel"].as_str().unwrap_or(""),
+                    val["current_version"].as_str().unwrap_or(""),
+                    val["latest_version"].as_str().unwrap_or(""),
+                    val["target_ref"].as_str().unwrap_or(""),
+                    val["update_available"].as_bool().unwrap_or(false),
+                    val["flake_managed"].as_bool().unwrap_or(false),
+                );
+                if let Some(err) = val["error"].as_str() {
+                    eprintln!("error: {err}");
+                }
+            }
+        }
+        Cmd::Upgrade {
+            channel,
+            mode,
+            wait,
+        } => {
+            let raw: String = proxy
+                .call("UpgradeSystem", &(channel.as_str(), mode.as_str()))
+                .await?;
             println!("{raw}");
             if wait {
                 return wait_for_job(&proxy).await;

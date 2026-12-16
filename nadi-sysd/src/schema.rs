@@ -25,6 +25,8 @@ pub enum SchemaError {
     InvalidLocale(String),
     #[error("invalid greeterMode '{0}': expected 'session-lock' or 'greetd-handoff'")]
     InvalidGreeterMode(String),
+    #[error("invalid otaChannel '{0}': expected 'stable', 'main', or 'local'")]
+    InvalidOtaChannel(String),
     #[error("invalid defaultUser '{0}': expected POSIX username [a-z_][a-z0-9_-]{{0,31}}")]
     InvalidDefaultUser(String),
     #[error("invalid extraPackages entry '{0}': expected simple nixpkgs attribute name")]
@@ -97,8 +99,14 @@ pub struct ManagedState {
     pub greeter_mode: String,
     #[serde(rename = "defaultUser", default)]
     pub default_user: Option<String>,
+    #[serde(rename = "otaChannel", default = "default_ota_channel")]
+    pub ota_channel: String,
     #[serde(rename = "extraPackages")]
     pub extra_packages: Vec<String>,
+}
+
+fn default_ota_channel() -> String {
+    "stable".to_string()
 }
 
 impl Default for ManagedState {
@@ -114,6 +122,7 @@ impl Default for ManagedState {
             xwayland_enable: false,
             greeter_mode: "session-lock".to_string(),
             default_user: None,
+            ota_channel: default_ota_channel(),
             extra_packages: Vec::new(),
         }
     }
@@ -127,6 +136,7 @@ impl ManagedState {
         validate_host_name(&self.host_name)?;
         validate_locale(&self.locale)?;
         validate_greeter_mode(&self.greeter_mode)?;
+        validate_ota_channel(&self.ota_channel)?;
         if let Some(ref user) = self.default_user {
             if !user.is_empty() {
                 validate_default_user(user)?;
@@ -168,6 +178,9 @@ impl ManagedState {
         if let Some(ref v) = patch.default_user {
             next.default_user = if v.is_empty() { None } else { Some(v.clone()) };
         }
+        if let Some(ref v) = patch.ota_channel {
+            next.ota_channel = v.clone();
+        }
         if let Some(ref v) = patch.extra_packages {
             next.extra_packages = v.clone();
         }
@@ -208,6 +221,8 @@ pub struct StatePatch {
     pub greeter_mode: Option<String>,
     #[serde(rename = "defaultUser")]
     pub default_user: Option<String>,
+    #[serde(rename = "otaChannel")]
+    pub ota_channel: Option<String>,
     #[serde(rename = "extraPackages")]
     pub extra_packages: Option<Vec<String>>,
 }
@@ -242,6 +257,9 @@ impl StatePatch {
         if self.default_user.is_some() {
             keys.push("defaultUser");
         }
+        if self.ota_channel.is_some() {
+            keys.push("otaChannel");
+        }
         if self.extra_packages.is_some() {
             keys.push("extraPackages");
         }
@@ -265,6 +283,9 @@ impl StatePatch {
             if !v.is_empty() {
                 validate_default_user(v)?;
             }
+        }
+        if let Some(ref v) = self.ota_channel {
+            validate_ota_channel(v)?;
         }
         if let Some(ref pkgs) = self.extra_packages {
             for p in pkgs {
@@ -313,6 +334,13 @@ pub fn validate_greeter_mode(mode: &str) -> Result<(), SchemaError> {
     match mode {
         "session-lock" | "greetd-handoff" => Ok(()),
         other => Err(SchemaError::InvalidGreeterMode(other.to_string())),
+    }
+}
+
+pub fn validate_ota_channel(channel: &str) -> Result<(), SchemaError> {
+    match channel {
+        "stable" | "main" | "local" => Ok(()),
+        other => Err(SchemaError::InvalidOtaChannel(other.to_string())),
     }
 }
 

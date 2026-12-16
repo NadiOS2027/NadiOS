@@ -23,9 +23,11 @@ use crate::{
     SYSTEM_OBJECT_PATH,
     dbus::System1Service,
     generations::{self, GenerationInfo},
+    ota::{self, OtaCheckResult},
     overrides::{self, OverrideInfo},
     schema::{
         self, ApplyMode, ManagedState, StatePatch, save_raw_atomic, save_state_atomic,
+        validate_ota_channel,
     },
 };
 
@@ -87,6 +89,9 @@ pub struct SysdConfig {
     pub profiles_dir: PathBuf,
     pub rebuild_cmd: Option<Vec<String>>,
     pub rollback_cmd: Option<Vec<String>>,
+    pub flake_update_cmd: Option<Vec<String>>,
+    pub ota_repo: String,
+    pub ota_api_base: String,
     pub offline: bool,
     pub polkit_enabled: bool,
 }
@@ -100,6 +105,9 @@ impl Default for SysdConfig {
             profiles_dir: PathBuf::from(schema::DEFAULT_PROFILES_DIR),
             rebuild_cmd: None,
             rollback_cmd: None,
+            flake_update_cmd: None,
+            ota_repo: ota::DEFAULT_OTA_REPO.to_string(),
+            ota_api_base: ota::DEFAULT_GITHUB_API_BASE.to_string(),
             offline: false,
             polkit_enabled: true,
         }
@@ -239,6 +247,259 @@ impl SysdRuntime {
                 None,
             )
             .await;
+
+        Ok(initial_job)
+    }
+
+    pub async fn check_updates(&self, channel_override: &str) -> OtaCheckResult {
+        let state = ManagedState::load_or_default(&self.config.state_file).unwrap_or_default();
+        let trimmed = channel_override.trim();
+        let channel = if trimmed.is_empty() {
+            state.ota_channel.as_str()
+        } else {
+            trimmed
+        };
+        if let Err(err) = validate_ota_channel(channel) {
+            let (dir, _) = ota::flake_dir_and_attr(&self.config.flake_ref);
+            let (cur_ver, cur_rev) = ota::read_current_version_and_rev(&dir);
+            return OtaCheckResult {
+                channel: channel.to_string(),
+                repo: self.config.ota_repo.clone(),
+                current_version: cur_ver,
+                current_rev: cur_rev,
+                latest_version: String::new(),
+                latest_rev: None,
+                target_ref: String::new(),
+                update_available: false,
+                flake_managed: ota::is_flake_ota_managed(&dir.join("flake.nix")),
+                release_url: None,
+                release_notes: None,
+                checked_at_epoch: 0,
+                error: Some(err.to_string()),
+            };
+        }
+        ota::check_updates(
+            &self.config.flake_ref,
+            &self.config.ota_repo,
+            channel,
+            &self.config.ota_api_base,
+        )
+        .await
+    }
+
+    pub async fn start_upgrade(
+        &self,
+        channel_override: &str,
+        mode_raw: &str,
+    ) -> Result<JobSnapshot, String> {
+        let current = ManagedState::load_or_default(&self.config.state_file)
+            .map_err(|err| format!("failed loading current state: {err}"))?;
+        let trimmed_channel = channel_override.trim();
+        let channel = if trimmed_channel.is_empty() {
+            current.ota_channel.clone()
+        } else {
+            trimmed_channel.to_string()
+        };
+        validate_ota_channel(&channel).map_err(|err| err.to_string())?;
+
+        if channel != current.ota_channel {
+            let overrides = overrides::inspect_custom_nix(&self.config.custom_nix_file);
+            for ov in overrides {
+                if ov.key == "otaChannel" {
+                    return Err(format!(
+                        "option 'otaChannel' is overridden by `{}` in {} and cannot be modified via state.json",
+                        ov.nix_option, ov.source_file
+                    ));
+                }
+            }
+        }
+
+        let subcommand = match ApplyMode::parse(mode_raw)? {
+            ApplyMode::Auto | ApplyMode::Boot => "boot",
+            ApplyMode::Switch => "switch",
+            ApplyMode::Test => "test",
+            ApplyMode::DryActivate => "dry-activate",
+        };
+
+        let guard = Arc::clone(&self.tx_lock)
+            .try_lock_owned()
+            .map_err(|_| "another rebuild or rollback transaction is already running".to_string())?;
+
+        let (flake_dir, host_attr) = ota::flake_dir_and_attr(&self.config.flake_ref);
+        let flake_nix_path = flake_dir.join("flake.nix");
+        let flake_lock_path = flake_dir.join("flake.lock");
+
+        let state_backup = fs::read(&self.config.state_file).ok();
+        let flake_nix_backup = fs::read(&flake_nix_path).ok();
+        let flake_lock_backup = fs::read(&flake_lock_path).ok();
+
+        if channel != current.ota_channel {
+            let mut next = current;
+            next.ota_channel = channel.clone();
+            save_state_atomic(&self.config.state_file, &next)
+                .map_err(|err| format!("failed saving {}: {err}", self.config.state_file.display()))?;
+        }
+
+        let job_id = self.next_job_id.fetch_add(1, Ordering::Relaxed) + 1;
+        *self.progress_tracker.lock().await = ProgressTracker::default();
+        let initial_job = JobSnapshot {
+            job_id,
+            status: JobStatus::Running,
+            operation: "upgrade".to_string(),
+            mode: subcommand.to_string(),
+            stage: "checking".to_string(),
+            progress_percent: 5,
+            target_generation: None,
+            requires_reboot: subcommand == "boot",
+            exit_code: None,
+            log_lines: vec![format!(
+                "Starting Nadi OS OTA upgrade on channel '{channel}' ({subcommand})"
+            )],
+            last_error: None,
+        };
+        *self.job.write().await = initial_job.clone();
+        self.emit_signals().await;
+
+        let rt = self.clone();
+        tokio::spawn(async move {
+            let _lock = guard;
+            let restore_all = || {
+                restore_state_backup(&rt.config.state_file, state_backup.as_deref());
+                restore_optional_file(&flake_nix_path, flake_nix_backup.as_deref());
+                restore_optional_file(&flake_lock_path, flake_lock_backup.as_deref());
+            };
+
+            let target_ref = if channel == "local" {
+                "local".to_string()
+            } else {
+                let info = ota::check_updates(
+                    &rt.config.flake_ref,
+                    &rt.config.ota_repo,
+                    &channel,
+                    &rt.config.ota_api_base,
+                )
+                .await;
+                if let Some(err) = info.error {
+                    let msg = format!("OTA update check failed: {err}");
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(1);
+                    job.last_error = Some(msg);
+                    drop(job);
+                    rt.emit_signals().await;
+                    return;
+                }
+                info.target_ref
+            };
+
+            if ota::is_flake_ota_managed(&flake_nix_path) {
+                let rendered =
+                    ota::render_managed_flake_nix(&channel, &rt.config.ota_repo, &target_ref, &host_attr);
+                if let Err(err) = save_raw_atomic(&flake_nix_path, rendered.as_bytes()) {
+                    let msg = format!("Failed updating {}: {err}", flake_nix_path.display());
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(-1);
+                    job.last_error = Some(msg);
+                    drop(job);
+                    rt.emit_signals().await;
+                    return;
+                }
+            } else {
+                push_job_log(
+                    &rt.job,
+                    &rt.progress_tracker,
+                    format!(
+                        "Note: {} is user-managed; keeping existing inputs intact",
+                        flake_nix_path.display()
+                    ),
+                )
+                .await;
+                rt.emit_job_only().await;
+            }
+
+            {
+                let mut job = rt.job.write().await;
+                job.stage = "updating_flake".to_string();
+                job.progress_percent = job.progress_percent.max(15);
+            }
+            rt.emit_job_only().await;
+
+            let mut lock_cmd =
+                build_flake_update_command(&rt.config, &flake_dir, channel == "local");
+            match rt.run_logged_command(&mut lock_cmd).await {
+                Ok(0) => {}
+                Ok(code) => {
+                    let msg = format!("nix flake update exited with status {code}");
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(code);
+                    job.last_error = Some(msg);
+                    drop(job);
+                    rt.emit_signals().await;
+                    return;
+                }
+                Err(err) => {
+                    let msg = format!("Failed executing nix flake update: {err}");
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(-1);
+                    job.last_error = Some(msg);
+                    drop(job);
+                    rt.emit_signals().await;
+                    return;
+                }
+            }
+
+            let mut rebuild_cmd = build_rebuild_command(&rt.config, subcommand);
+            match rt.run_logged_command(&mut rebuild_cmd).await {
+                Ok(0) => {
+                    info!(channel = %channel, target_ref = %target_ref, mode = %subcommand, "OTA upgrade succeeded");
+                    let gens = generations::list_system_generations(&rt.config.profiles_dir);
+                    let active = gens.iter().find(|g| g.active).map(|g| g.id);
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Succeeded;
+                    job.stage = "done".to_string();
+                    job.progress_percent = 100;
+                    job.target_generation = active;
+                    job.exit_code = Some(0);
+                    job.last_error = None;
+                }
+                Ok(code) => {
+                    let msg = format!("System OTA upgrade ({subcommand}) exited with status {code}");
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(code);
+                    job.last_error = Some(msg);
+                }
+                Err(err) => {
+                    let msg = format!("Failed executing system OTA upgrade ({subcommand}): {err}");
+                    error!("{msg}; restoring previous configuration");
+                    restore_all();
+                    let mut job = rt.job.write().await;
+                    job.status = JobStatus::Failed;
+                    job.stage = "failed".to_string();
+                    job.exit_code = Some(-1);
+                    job.last_error = Some(msg);
+                }
+            }
+            rt.emit_signals().await;
+        });
 
         Ok(initial_job)
     }
@@ -517,6 +778,34 @@ fn check_patch_against_overrides(
     Ok(())
 }
 
+fn build_flake_update_command(cfg: &SysdConfig, flake_dir: &Path, local_only: bool) -> Command {
+    if let Some(ref custom) = cfg.flake_update_cmd {
+        let mut cmd = Command::new(&custom[0]);
+        if custom.len() > 1 {
+            cmd.args(&custom[1..]);
+        }
+        cmd.env("NADI_FLAKE_DIR", flake_dir.display().to_string())
+            .env("NADI_FLAKE_REF", &cfg.flake_ref)
+            .env("NADI_OTA_REPO", &cfg.ota_repo);
+        return cmd;
+    }
+
+    let mut cmd = Command::new("nix");
+    cmd.args([
+        "--extra-experimental-features",
+        "nix-command flakes",
+        "--accept-flake-config",
+        "flake",
+        "update",
+        "--flake",
+    ])
+    .arg(flake_dir);
+    if local_only || cfg.offline {
+        cmd.arg("--offline");
+    }
+    cmd
+}
+
 fn build_rebuild_command(cfg: &SysdConfig, subcommand: &str) -> Command {
     if let Some(ref custom) = cfg.rebuild_cmd {
         let mut cmd = Command::new(&custom[0]);
@@ -532,6 +821,7 @@ fn build_rebuild_command(cfg: &SysdConfig, subcommand: &str) -> Command {
 
     let mut cmd = Command::new("nixos-rebuild");
     cmd.arg(subcommand)
+        .arg("--accept-flake-config")
         .arg("--flake")
         .arg(&cfg.flake_ref);
     if cfg.offline {
@@ -560,6 +850,19 @@ fn restore_state_backup(state_file: &Path, backup: Option<&[u8]>) {
         }
         None => {
             let _ = fs::remove_file(state_file);
+        }
+    }
+}
+
+fn restore_optional_file(path: &Path, backup: Option<&[u8]>) {
+    match backup {
+        Some(bytes) => {
+            if let Err(err) = save_raw_atomic(path, bytes) {
+                warn!(?err, path = %path.display(), "failed restoring backup file");
+            }
+        }
+        None => {
+            let _ = fs::remove_file(path);
         }
     }
 }

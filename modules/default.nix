@@ -17,6 +17,7 @@
     ./portals.nix
     ./flatpak.nix
     ./linyaps.nix
+    ./ota.nix
     ./sysd.nix
   ];
 

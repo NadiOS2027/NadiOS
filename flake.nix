@@ -8,6 +8,11 @@
   # vm-greeter-handoff,vm-m4-matrix}`; `nixosConfigurations.nadi-vm.config.system.build.vm`
   # builds cleanly (`/nix/store/f8d4yc2l316bz481imrwkpwi7g0a2ikv-nixos-vm`).
 
+  nixConfig = {
+    extra-substituters = [ "https://cache.garnix.io" ];
+    extra-trusted-public-keys = [ "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=" ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     veyra = {
@@ -199,7 +204,12 @@
                   builtins.concatMap outputsFor allPkgs;
                 seedFlakeNix = pkgs.writeText "nadi-vm-flake.nix" ''
                   {
-                    inputs = {
+                    nixConfig = {
+    extra-substituters = [ "https://cache.garnix.io" ];
+    extra-trusted-public-keys = [ "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=" ];
+  };
+
+  inputs = {
                       nixpkgs.url = "path:${nixpkgs}";
                       m3shapes = {
                         url = "path:${veyra.inputs.m3shapes}";

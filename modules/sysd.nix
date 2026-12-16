@@ -119,6 +119,7 @@ in
         coreutils
         gnugrep
         git
+        curl
       ];
       serviceConfig = {
         Type = "dbus";
@@ -132,6 +133,8 @@ in
             (lib.escapeShellArg cfg.customNixFile)
             "--flake-ref"
             (lib.escapeShellArg cfg.flakeRef)
+            "--ota-repo"
+            (lib.escapeShellArg "${config.nadi.ota.repoOwner}/${config.nadi.ota.repoName}")
           ]
           ++ lib.optional cfg.offline "--offline"
         );

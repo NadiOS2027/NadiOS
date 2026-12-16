@@ -7,6 +7,7 @@
 
 pub mod dbus;
 pub mod generations;
+pub mod ota;
 pub mod overrides;
 pub mod polkit;
 pub mod rebuild;
@@ -23,6 +24,7 @@ mod tests {
 
     use crate::{
         generations::{list_system_generations, resolve_rollback_target},
+        ota,
         overrides::inspect_custom_nix,
         rebuild::{JobStatus, SysdConfig, SysdRuntime},
         schema::{ApplyMode, ManagedState, StatePatch, save_state_atomic},
@@ -148,6 +150,7 @@ mod tests {
             rollback_cmd: Some(vec!["sh".into(), "-c".into(), "echo rb && exit 0".into()]),
             offline: true,
             polkit_enabled: false,
+            ..SysdConfig::default()
         });
 
         // 1. Overridden key rejected before mutation.
@@ -185,6 +188,7 @@ mod tests {
             rollback_cmd: None,
             offline: true,
             polkit_enabled: false,
+            ..SysdConfig::default()
         });
         rt_fail
             .start_apply_patch(r#"{"xwaylandEnable":true}"#, "switch")
@@ -230,5 +234,120 @@ mod tests {
         assert_eq!(rb_fail_snap.job.operation, "rebuild");
         assert_eq!(rb_fail_snap.job.exit_code, Some(42));
         assert_eq!(fs::read(&state_file).unwrap(), before_bytes);
+    }
+
+    #[test]
+    fn ota_schema_backward_compat_and_flake_rendering() {
+        // State files predating `otaChannel` load with default "stable".
+        let legacy: ManagedState = serde_json::from_str(
+            r#"{
+                "schema_version": 1,
+                "hostName": "nadi",
+                "locale": "zh_CN.UTF-8",
+                "nvidiaEnable": false,
+                "nvidiaOpen": true,
+                "flatpakEnable": true,
+                "linyapsEnable": true,
+                "xwaylandEnable": false,
+                "greeterMode": "session-lock",
+                "extraPackages": []
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.ota_channel, "stable");
+        assert!(legacy.validate().is_ok());
+
+        let bad_ch: StatePatch = serde_json::from_str(r#"{"otaChannel":"nightly"}"#).unwrap();
+        assert!(bad_ch.validate().is_err());
+
+        let rendered_main = ota::render_managed_flake_nix("main", "NadiOS2027/NadiOS", "main", "nadi");
+        assert!(rendered_main.starts_with(ota::OTA_MANAGED_MARKER));
+        assert!(rendered_main.contains("github:NadiOS2027/NadiOS/main"));
+        assert!(rendered_main.contains("cache.garnix.io"));
+
+        let rendered_stable =
+            ota::render_managed_flake_nix("stable", "NadiOS2027/NadiOS", "v0.1.0", "nadi");
+        assert!(rendered_stable.contains("github:NadiOS2027/NadiOS/v0.1.0"));
+
+        let rendered_local =
+            ota::render_managed_flake_nix("local", "NadiOS2027/NadiOS", "local", "nadi");
+        assert!(rendered_local.starts_with(ota::OTA_MANAGED_MARKER));
+        assert!(rendered_local.contains("path:/var/lib/nadi/sources/nadi"));
+    }
+
+    #[tokio::test]
+    async fn ota_upgrade_manages_marked_flakes_restores_on_failure_and_respects_custom_flakes() {
+        let dir = tempdir().unwrap();
+        let flake_dir = dir.path().join("etc-nadi");
+        fs::create_dir_all(&flake_dir).unwrap();
+        let state_file = flake_dir.join("state.json");
+        let custom_nix = flake_dir.join("custom.nix");
+        let flake_nix = flake_dir.join("flake.nix");
+        let flake_lock = flake_dir.join("flake.lock");
+        let profiles_dir = dir.path().join("profiles");
+        fs::create_dir_all(&profiles_dir).unwrap();
+
+        save_state_atomic(&state_file, &ManagedState::default()).unwrap();
+        fs::write(&custom_nix, "{ ... }: {}\n").unwrap();
+        let initial_flake =
+            ota::render_managed_flake_nix("local", "NadiOS2027/NadiOS", "local", "nadi");
+        fs::write(&flake_nix, &initial_flake).unwrap();
+        let initial_lock = r#"{"nodes":{"nadi":{"locked":{"narHash":"sha256-abc","type":"path"}}},"version":7}"#;
+        fs::write(&flake_lock, initial_lock).unwrap();
+
+        // 1. Failing rebuild restores original flake.nix, flake.lock, and state.json.
+        let rt_fail = SysdRuntime::new(SysdConfig {
+            state_file: state_file.clone(),
+            custom_nix_file: custom_nix.clone(),
+            flake_ref: format!("{}#nadi", flake_dir.display()),
+            profiles_dir: profiles_dir.clone(),
+            flake_update_cmd: Some(vec![
+                "sh".into(),
+                "-c".into(),
+                "printf '{\"updated\":true}' > \"$NADI_FLAKE_DIR/flake.lock\"".into(),
+            ]),
+            rebuild_cmd: Some(vec!["sh".into(), "-c".into(), "exit 7".into()]),
+            offline: true,
+            polkit_enabled: false,
+            ..SysdConfig::default()
+        });
+        rt_fail.start_upgrade("local", "boot").await.unwrap();
+        for _ in 0..40 {
+            if rt_fail.full_snapshot().await.unwrap().job.status != JobStatus::Running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let fail_snap = rt_fail.full_snapshot().await.unwrap();
+        assert_eq!(fail_snap.job.status, JobStatus::Failed);
+        assert_eq!(fail_snap.state.ota_channel, "stable");
+        assert_eq!(fs::read_to_string(&flake_nix).unwrap(), initial_flake);
+        assert_eq!(fs::read_to_string(&flake_lock).unwrap(), initial_lock);
+
+        // 2. Successful upgrade on unmanaged custom flake.nix leaves flake.nix untouched.
+        let custom_flake = "{\n  # hand-authored user flake\n  inputs.nadi.url = \"github:custom/fork\";\n}\n";
+        fs::write(&flake_nix, custom_flake).unwrap();
+        let rt_custom = SysdRuntime::new(SysdConfig {
+            state_file: state_file.clone(),
+            custom_nix_file: custom_nix,
+            flake_ref: format!("{}#nadi", flake_dir.display()),
+            profiles_dir,
+            flake_update_cmd: Some(vec!["sh".into(), "-c".into(), "exit 0".into()]),
+            rebuild_cmd: Some(vec!["sh".into(), "-c".into(), "exit 0".into()]),
+            offline: true,
+            polkit_enabled: false,
+            ..SysdConfig::default()
+        });
+        rt_custom.start_upgrade("local", "boot").await.unwrap();
+        for _ in 0..40 {
+            if rt_custom.full_snapshot().await.unwrap().job.status != JobStatus::Running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let ok_snap = rt_custom.full_snapshot().await.unwrap();
+        assert_eq!(ok_snap.job.status, JobStatus::Succeeded);
+        assert_eq!(ok_snap.state.ota_channel, "local");
+        assert_eq!(fs::read_to_string(&flake_nix).unwrap(), custom_flake);
     }
 }

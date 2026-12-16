@@ -6,6 +6,7 @@ use clap::{ArgAction, Parser};
 use nadi_sysd::{
     SYSTEM_BUS_NAME, SYSTEM_OBJECT_PATH,
     dbus::System1Service,
+    ota,
     rebuild::{SysdConfig, SysdRuntime},
     schema,
 };
@@ -49,6 +50,10 @@ struct Cli {
     #[arg(long, num_args = 1..)]
     rollback_cmd: Option<Vec<String>>,
 
+    /// GitHub owner/repo used for OTA update checks and managed flake inputs
+    #[arg(long, default_value = ota::DEFAULT_OTA_REPO)]
+    ota_repo: String,
+
     /// Pass `--offline` to `nixos-rebuild`
     #[arg(long, action = ArgAction::SetTrue)]
     offline: bool,
@@ -72,8 +77,10 @@ async fn main() -> anyhow::Result<()> {
         profiles_dir: cli.profiles_dir,
         rebuild_cmd: cli.rebuild_cmd,
         rollback_cmd: cli.rollback_cmd,
+        ota_repo: cli.ota_repo,
         offline: cli.offline,
         polkit_enabled: !cli.no_polkit,
+        ..SysdConfig::default()
     };
 
     let runtime = SysdRuntime::new(cfg);

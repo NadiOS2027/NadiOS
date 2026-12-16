@@ -120,6 +120,34 @@ impl System1Service {
         serde_json::to_string(&ov).map_err(|err| fdo::Error::Failed(err.to_string()))
     }
 
+    pub async fn check_updates(&self, channel: &str) -> fdo::Result<String> {
+        let res = self.runtime.check_updates(channel).await;
+        serde_json::to_string(&res).map_err(|err| fdo::Error::Failed(err.to_string()))
+    }
+
+    pub async fn upgrade_system(
+        &self,
+        #[zbus(header)] hdr: Header<'_>,
+        channel: &str,
+        mode: &str,
+    ) -> fdo::Result<String> {
+        check_caller_authorized(
+            &self.conn,
+            &hdr,
+            ACTION_MANAGE,
+            self.runtime.config.polkit_enabled,
+        )
+        .await
+        .map_err(fdo::Error::AccessDenied)?;
+
+        let job = self
+            .runtime
+            .start_upgrade(channel, mode)
+            .await
+            .map_err(fdo::Error::Failed)?;
+        serde_json::to_string(&job).map_err(|err| fdo::Error::Failed(err.to_string()))
+    }
+
     #[zbus(signal)]
     pub async fn state_changed(emitter: &SignalEmitter<'_>, state_json: &str) -> zbus::Result<()>;
 
