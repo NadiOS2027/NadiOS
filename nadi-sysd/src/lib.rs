@@ -263,7 +263,7 @@ mod tests {
         let rendered_main = ota::render_managed_flake_nix("main", "NadiOS2027/NadiOS", "main", "nadi");
         assert!(rendered_main.starts_with(ota::OTA_MANAGED_MARKER));
         assert!(rendered_main.contains("github:NadiOS2027/NadiOS/main"));
-        assert!(rendered_main.contains("cache.garnix.io"));
+        assert!(rendered_main.contains("nadios.cachix.org"));
 
         let rendered_stable =
             ota::render_managed_flake_nix("stable", "NadiOS2027/NadiOS", "v0.1.0", "nadi");

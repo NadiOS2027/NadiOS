@@ -167,8 +167,8 @@ pub fn render_managed_flake_nix(channel: &str, repo: &str, target_ref: &str, hos
   description = "Nadi OS — Declarative Installed System Configuration (OTA)";
 
   nixConfig = {{
-    extra-substituters = [ "https://cache.garnix.io" ];
-    extra-trusted-public-keys = [ "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=" ];
+    extra-substituters = [ "https://nadios.cachix.org" ];
+    extra-trusted-public-keys = [ "nadios.cachix.org-1:eCTV3wz0gKzJ8rsEp0Hd6UvzoBgi05co8cG5Hq0xB8o=" ];
   }};
 
   inputs = {{

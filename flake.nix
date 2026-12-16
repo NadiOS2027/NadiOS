@@ -9,8 +9,8 @@
   # builds cleanly (`/nix/store/f8d4yc2l316bz481imrwkpwi7g0a2ikv-nixos-vm`).
 
   nixConfig = {
-    extra-substituters = [ "https://cache.garnix.io" ];
-    extra-trusted-public-keys = [ "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=" ];
+    extra-substituters = [ "https://nadios.cachix.org" ];
+    extra-trusted-public-keys = [ "nadios.cachix.org-1:eCTV3wz0gKzJ8rsEp0Hd6UvzoBgi05co8cG5Hq0xB8o=" ];
   };
 
   inputs = {
@@ -204,12 +204,7 @@
                   builtins.concatMap outputsFor allPkgs;
                 seedFlakeNix = pkgs.writeText "nadi-vm-flake.nix" ''
                   {
-                    nixConfig = {
-    extra-substituters = [ "https://cache.garnix.io" ];
-    extra-trusted-public-keys = [ "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=" ];
-  };
-
-  inputs = {
+                    inputs = {
                       nixpkgs.url = "path:${nixpkgs}";
                       m3shapes = {
                         url = "path:${veyra.inputs.m3shapes}";

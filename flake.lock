@@ -52,11 +52,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797397920,
-        "narHash": "sha256-zpXELi17einSa5j9g9Pedh/3sgWR0vsIQBOqp54fEXM=",
+        "lastModified": 1797403282,
+        "narHash": "sha256-zLcIdNR+N+yGXks1NRMhAcvzaO/jakF8V4IILi6aBVo=",
         "owner": "NadiOS2027",
         "repo": "Veyra",
-        "rev": "106a2a02021b561a7c5ebcd1f09864e45ce9cb48",
+        "rev": "3423f84dd4c1066f39a22034b2e41f3058e0e6eb",
         "type": "github"
       },
       "original": {

@@ -31,14 +31,14 @@ in
 
     extraSubstituters = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "https://cache.garnix.io" ];
+      default = [ "https://nadios.cachix.org" ];
       description = "Additional Nix binary substituters configured for Nadi OS and Veyra";
     };
 
     extraTrustedPublicKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [
-        "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g="
+        "nadios.cachix.org-1:eCTV3wz0gKzJ8rsEp0Hd6UvzoBgi05co8cG5Hq0xB8o="
       ];
       description = "Trusted public keys for the configured Nadi OS extra substituters";
     };
