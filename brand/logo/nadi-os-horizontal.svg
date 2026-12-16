@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="290" height="100"
+     viewBox="0 0 290 100" role="img" aria-labelledby="title">
+  <title id="title">Nadi OS</title>
+  <g id="mark" transform="translate(7 9) scale(.64)">
+    <path d="M24 94 C24 44 58 24 64 64 C70 104 104 84 104 34"
+          fill="none" stroke="#3452F4" stroke-width="14"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="wordmark" transform="translate(100 28)">
+    <g fill="none" stroke="#121A32" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 39 V5 L27 39 V5"/>
+      <path d="M57 16.5 V39 M57 27.7 C57 21 52.9 16 46.9 16 C40.6 16 36.5 21 36.5 27.7 C36.5 34.5 40.6 39.5 46.9 39.5 C52.9 39.5 57 34.5 57 27.7 Z"/>
+      <path d="M87 5 V39 M87 27.7 C87 21 82.9 16 76.9 16 C70.6 16 66.5 21 66.5 27.7 C66.5 34.5 70.6 39.5 76.9 39.5 C82.9 39.5 87 34.5 87 27.7 Z"/>
+      <path d="M96.5 16.5 V39"/>
+      <path d="M128 4.5 C136.7 4.5 142.7 11.4 142.7 22 C142.7 32.6 136.7 39.5 128 39.5 C119.3 39.5 113.3 32.6 113.3 22 C113.3 11.4 119.3 4.5 128 4.5 Z"/>
+      <path d="M172.2 8.3 C169.4 5.9 165.9 4.5 162.2 4.5 C155.7 4.5 151.7 8.1 151.7 13.2 C151.7 18.6 156.3 20.4 161.8 21.8 C168.3 23.5 173.1 25.3 173.1 31 C173.1 36.3 168.5 39.5 162.1 39.5 C157.6 39.5 153.4 37.6 150.3 34.5"/>
+    </g>
+    <g fill="#121A32">
+      <circle cx="96.5" cy="7.4" r="2.45"/>
+    </g>
+  </g>
+</svg>

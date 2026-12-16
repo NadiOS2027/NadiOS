@@ -1,0 +1,68 @@
+name: Build & Release Nadi OS ISO
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free Runner Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build Nadi OS Live ISO
+        run: nix build --no-write-lock-file .#iso -o result-iso
+
+      - name: Prepare Release Assets & Checksums
+        run: |
+          mkdir -p release-assets
+          ISO_SRC="$(find -L result-iso/iso -maxdepth 1 -name '*.iso' | head -n 1)"
+          if [ -z "$ISO_SRC" ]; then
+            echo "No .iso found under result-iso/iso" >&2
+            exit 1
+          fi
+          ISO_NAME="$(basename "$ISO_SRC")"
+          cp -L "$ISO_SRC" "release-assets/$ISO_NAME"
+          (
+            cd release-assets
+            sha256sum "$ISO_NAME" > SHA256SUMS
+            SIZE_BYTES="$(wc -c < "$ISO_NAME")"
+            # GitHub Releases caps single-file uploads at 2 GiB (2147483648 bytes)
+            if [ "$SIZE_BYTES" -gt 2097152000 ]; then
+              split -b 1800M -d --additional-suffix=".part" "$ISO_NAME" "$ISO_NAME."
+              rm -f "$ISO_NAME"
+              sha256sum "${ISO_NAME}".*.part >> SHA256SUMS
+            fi
+          )
+          ls -lh release-assets
+
+      - name: Upload Artifact (Workflow Dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nadi-os-iso
+          path: release-assets/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

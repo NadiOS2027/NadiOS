@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Install Nadi OS
+Name[zh_CN]=安装 Nadi OS
+GenericName=System Installer
+GenericName[zh_CN]=系统安装程序
+Comment=Install Nadi OS cleanly onto your UEFI disk
+Comment[zh_CN]=将 Nadi OS 安装到 UEFI 磁盘
+Icon=preferences-system
+Exec=nadi-installer
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+StartupWMClass=nadi-installer

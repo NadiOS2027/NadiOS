@@ -1,0 +1,29 @@
+name: Nadi OS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  flake-and-core-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Check Flake Structure
+        run: nix flake show --no-write-lock-file
+
+      - name: Build Core Nadi OS Tools
+        run: nix build --no-link --no-write-lock-file .#nadi-sysd .#nadi-setup
+
+      - name: Evaluate Workstation System Configuration
+        run: nix eval --no-write-lock-file .#nixosConfigurations.nadi-desktop.config.system.build.toplevel.drvPath

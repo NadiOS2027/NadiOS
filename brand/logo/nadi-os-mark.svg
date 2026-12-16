@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"
+     viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Nadi OS</title>
+  <g id="mark">
+    <path d="M24 94 C24 44 58 24 64 64 C70 104 104 84 104 34"
+          fill="none" stroke="#3452F4" stroke-width="14"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
