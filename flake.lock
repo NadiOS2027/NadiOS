@@ -1,0 +1,71 @@
+{
+  "nodes": {
+    "m3shapes": {
+      "inputs": {
+        "nixpkgs": [
+          "veyra",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1787906858,
+        "narHash": "sha256-YZelgEZflFNwGutX4/tIzBdbOeghJgE2oDw0uWYGxns=",
+        "owner": "soramanew",
+        "repo": "m3shapes",
+        "rev": "32ad9ce328bb77ed349b40a3be10ee9ea610b8ab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "soramanew",
+        "repo": "m3shapes",
+        "rev": "32ad9ce328bb77ed349b40a3be10ee9ea610b8ab",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797189117,
+        "narHash": "sha256-vrZ57D6py3H5lm1PIVOoIsn2MKetRMkXCz/YKuyb19A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "veyra": "veyra"
+      }
+    },
+    "veyra": {
+      "inputs": {
+        "m3shapes": "m3shapes",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797394364,
+        "narHash": "sha256-VC+SivxFVJpNXTu9lHJeMMbMimqsJFDzPE7vUK5kV8Q=",
+        "owner": "NadiOS2027",
+        "repo": "Veyra",
+        "rev": "6adb6b225a90d9027f0ced7fd483261414aa788d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NadiOS2027",
+        "repo": "Veyra",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
