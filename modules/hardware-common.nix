@@ -5,7 +5,13 @@
     hardware.enableRedistributableFirmware = lib.mkDefault true;
     hardware.firmware = lib.mkAfter [ pkgs.sof-firmware ];
     hardware.i2c.enable = lib.mkDefault true;
-    services.udev.packages = lib.mkAfter [ pkgs.ddcutil ];
+    hardware.uinput.enable = lib.mkDefault true;
+    services.udev.packages = lib.mkAfter [
+      pkgs.ddcutil
+      (pkgs.writeTextDir "lib/udev/rules.d/60-nadi-uinput.rules" ''
+        KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
+      '')
+    ];
     services.udev.extraRules = lib.mkAfter ''
       SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", TAG+="uaccess"
     '';
